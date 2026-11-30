@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.env
+.env.*
+!.env.example
+results/
+*.log
+dist/
+build/
+.DS_Store
+node_modules/
+billing.csv
