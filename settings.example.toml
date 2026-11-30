@@ -1,0 +1,24 @@
+# Optional overrides. Omitted providers use the recorded defaults.
+# Prices are USD. Memory/storage rates use GiB, not decimal GB.
+
+[tensorlake]
+cpus = 0.25
+memory_mb = 1024
+
+[tensorlake.pricing]
+cpu_model = "active"
+cpu_hour_usd = 0.042
+memory_gib_hour_usd = 0.009663676416
+disk_gib_hour_usd = 0.0001073741824
+minimum_cpu_fraction = 0.2
+source = "Replace with your account's rates"
+as_of = "2026-11-25"
+
+[modal]
+cpus = 0.125
+memory_mb = 1024
+
+[vercel]
+cpus = 1
+memory_mb = 2048
+region = "iad1"
