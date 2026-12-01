@@ -1,70 +1,82 @@
 # Sandbox cost benchmarks
 
-Run the same browser task on **Boat, Tensorlake, Beam, Modal, Blaxel, exe.dev and Vercel**. Compare pausing between tasks with leaving the sandbox running, using both guest telemetry and provider-recorded costs.
+Runs the same browser task on Boat, Tensorlake, Beam, Modal, Blaxel, exe.dev and Vercel, and measures what it costs to pause the sandbox between tasks versus leaving it running. Costs come from two sources: CPU and memory samples taken inside the sandbox, and the provider's own billing records.
 
-## Run it
+## Quick start
 
-Requires macOS or Linux and Python 3.11–3.13. Provider SDKs are pinned to the versions used by this harness.
+You need macOS or Linux and Python 3.11–3.13.
 
 ```sh
 uv venv --python 3.13
 source .venv/bin/activate
 uv pip install -e '.[all]'
-cp .env.example .env
-# Fill in the credentials for the providers you want to test.
+cp .env.example .env   # add keys for the providers you want to test
 set -a; source .env; set +a
 
 sandbox-cost check --providers vercel,modal
 sandbox-cost run --providers vercel,modal --pairs 10
-# Or run every provider:
 sandbox-cost run --all --pairs 10
 ```
 
-Every selected provider starts concurrently. Each provider runs its pause and stay-running arms concurrently, with one matched pair at a time. Modal runs reserved and burst configurations separately by default. Use `--modal-mode reserved` or `--modal-mode burst` to select one.
-
-**If any selected provider is missing credentials, the entire command exits before creating anything.** Missing credentials are listed together. `check` makes no provider calls; it checks local configuration and dependencies, not account quota or token validity. A provider failure during `run` preserves that attempt, stops further pairs for that provider, and lets the other providers finish. There are no replacement attempts.
-
-For a small setup check:
+`run` creates paid cloud resources. To try your setup cheaply first:
 
 ```sh
 sandbox-cost run --providers tensorlake,boat --pairs 1 --output results/setup-check
 ```
 
-Runs create paid cloud resources. Default: 10 matched pairs per configuration, 60 seconds between tasks. Each arm completes two tasks per pair: 20 tasks for pause and 20 for stay running. You can set `--pairs 1` through `10`, and `--idle-seconds 60`. Output directories must be new so previous evidence is never overwritten.
+Provider names are `boat`, `tensorlake`, `beam`, `modal`, `blaxel`, `exe` and `vercel`.
+
+## How a run works
+
+Each provider runs two variants side by side: one pauses the sandbox between tasks, the other leaves it running. A pair is one round of both variants, and each variant does two tasks per pair. The defaults are 10 pairs and 60 seconds between tasks, so each variant completes 20 tasks.
+
+All selected providers run at the same time. Modal runs its reserved and burst configurations separately; pass `--modal-mode reserved` or `--modal-mode burst` to run only one.
+
+| Flag | Default | Allowed |
+| --- | --- | --- |
+| `--pairs` | 10 | 1–10 |
+| `--idle-seconds` | 60 | 1–3600 |
+| `--output` | `results/<timestamp>` | must not exist yet |
+| `--billing-wait-seconds` | 120 | 0–3600 (Vercel only) |
+
+`check` only looks at local credentials and installed packages. It does not call any provider, so it cannot catch an expired token or a quota limit.
+
+If any selected provider is missing credentials, `run` stops before creating anything and lists everything that is missing. If a provider fails partway through, its remaining pairs are skipped and the other providers carry on. Failed attempts are kept, not retried.
 
 ## Credentials
 
-| Provider | Required environment variables | Billing access |
+| Provider | Environment variables | For billing data |
 | --- | --- | --- |
-| Boat | `BOAT_API_KEY`, `BOAT_ORG` | Stopped-sandbox usage API, captured before deletion |
-| Tensorlake | `TENSORLAKE_API_KEY` | Install the official `tl` CLI; usage API currently returns whole-cent estimates |
-| Beam | `BEAM_API_KEY` | Import the dashboard's usage CSV after the run |
-| Modal | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | Token must permit `modal billing report`; isolated apps per strategy |
-| Blaxel | `BL_API_KEY`, `BL_WORKSPACE`, `BL_ACCOUNT_ID` | Account billing metrics permission; account ID from the Blaxel accounts API |
-| exe.dev | `EXE_API_KEY` | API token permitting lifecycle commands and `team usage --json` |
-| Vercel | `VERCEL_TOKEN`, `VERCEL_TEAM_ID` | Sandbox, project creation/deletion and billing charges permissions |
+| Boat | `BOAT_API_KEY`, `BOAT_ORG` | Usage is read from the stopped sandbox before it is deleted. |
+| Tensorlake | `TENSORLAKE_API_KEY` | Install the [`tl` CLI](https://github.com/tensorlakeai/tensorlake#cli-installation) with `curl -fsSL https://tensorlake.ai/install \| sh`. |
+| Beam | `BEAM_API_KEY` | Download the usage CSV from the dashboard after the run. |
+| Modal | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | The token must be allowed to run `modal billing report`. |
+| Blaxel | `BL_API_KEY`, `BL_WORKSPACE`, `BL_ACCOUNT_ID` | The key needs billing metrics access. Get the account ID from the Blaxel accounts API. |
+| exe.dev | `EXE_API_KEY` | The token must allow lifecycle commands and `team usage --json`. |
+| Vercel | `VERCEL_TOKEN`, `VERCEL_TEAM_ID` | The token needs sandbox, project create/delete, and billing charges access. |
 
-No AWS credentials or S3 bucket are needed. Credentials stay in the environment. Results and `.env` are ignored by Git; provider errors and receipts are redacted before writing.
+No AWS account is needed. The tool reads keys from the environment and never saves them. `.env` and `results/` are gitignored, and provider errors and billing records are redacted before they are saved.
 
-For Tensorlake, install its standalone CLI using the [official instructions](https://github.com/tensorlakeai/tensorlake#cli-installation): `curl -fsSL https://tensorlake.ai/install | sh`. The usage command uses `TENSORLAKE_API_KEY` from the same environment as the SDK.
+## The task
 
-## What each sandbox does
+Each sandbox starts from an image with a small React/Vite app, its dependencies, `agent-browser` and Chromium already installed. Building that image happens before measurement starts, and every run builds its own.
 
-1. Start from a prepared image with the example React/Vite repository, dependencies, `agent-browser` and Chromium installed.
-2. Start the dev server and open the app at 1280 × 900.
-3. Check its heading and color, submit the form, click the counter, and take a screenshot.
-4. Change the source heading and color; observe the update, repeat the interactions, and take another screenshot.
-5. Either pause/save the sandbox or keep it, the browser and the dev server running.
-6. At the second task's scheduled arrival, restore if needed, confirm the previous edit survived, and repeat the task with a new edit.
-7. Collect four screenshots per arm, source diffs, logs, CPU/RAM samples and provider receipts, then clean up.
+1. Start the dev server and open the app at 1280 × 900.
+2. Check the heading and color, submit the form, click the counter, and take a screenshot.
+3. Edit the heading and color in the source, confirm the page updates, repeat the clicks, and take another screenshot.
+4. Pause the sandbox, or leave the sandbox, browser and dev server running.
+5. When the next task is due, resume if paused, check the previous edit is still there, and repeat with a new edit.
+6. Save the screenshots, source diffs, logs, CPU and memory samples and billing records, then clean up.
 
-Preparation runs outside measured tasks. Every run builds its own prepared image or snapshot. The fixture source is in `browser-fixture/`; `context/browser-app.bundle` is the same repository bundled for guest installation. Tool versions and hashes are recorded. The lifecycle and evidence code is reused from our sandbox benchmarks and browser-cost experiments.
+The app's source is in `browser-fixture/`, and `context/browser-app.bundle` is the same app packaged for install inside the sandbox. Each run records the tool versions and file hashes it used.
 
-The idle clock starts at the first task's final screenshot. Collection and pause time count against that interval. Lifecycle, restore and collection overhead remain in billable lifetime. Boat's filesystem readiness wait and file-watching CPU are included. Beam uses disk snapshots; Modal uses memory snapshots; the other providers use their native pause/standby path. A snapshot is not assumed to preserve RAM unless that path does.
+The gap between tasks starts at the first task's last screenshot, so collecting results and pausing happen inside it rather than adding to it. That time, and the time spent resuming, is still billed. For Boat, billed time also includes waiting for the filesystem to be ready and the CPU used by file watching.
 
-## Default configurations
+Beam pauses with a disk snapshot, Modal with a memory snapshot, and the others with their own pause or standby feature. Some of these keep the dev server in memory and some don't, so the task reuses the dev server if it is still running after a resume and starts it again if not.
 
-These are the working lower-cost configurations from our sizing tests, not a claim that they are the cheapest for every workload or account.
+## Default sizes
+
+These are low-cost sizes that worked in our sizing tests. They are not necessarily the cheapest for your workload.
 
 | Configuration | vCPU | RAM |
 | --- | ---: | ---: |
@@ -77,19 +89,21 @@ These are the working lower-cost configurations from our sizing tests, not a cla
 | exe.dev standalone | 1 | 2 GiB |
 | Vercel | 1 | 2 GiB |
 
-Use `--config settings.toml` to override size and tariffs. See `settings.example.toml`. Default tariffs are our recorded November 2026 account rates, not a live pricing feed. Beam's recorded rate differs from its advertised rate. Check them against your account before comparing estimates. Modal burst keeps its existing request/limit settings; the Modal size override applies to reserved mode.
+To change sizes or prices, copy `settings.example.toml` and pass it with `--config`. The default prices are what our accounts were charged in November 2026, not a live price list. Beam's charged rate differed from its published one, so check the rates against your own account. Size overrides for Modal apply only to reserved mode.
 
-## Results and billing
+## Results
 
-The command prints a table and writes `results.md` and `results.json`. Rows show each configuration and strategy, verified completed tasks, compute estimate per 1,000 tasks, provider usage per 1,000 tasks, and billing status. JSON also contains raw totals, after-credit amounts when available, coverage, rates and component receipts.
+`run` prints a table and writes `results.md` and `results.json`. Each row is one provider configuration and variant, with completed tasks, estimated compute cost, provider-billed usage, usage after credits, and whether billing data is final. `results.json` adds the raw totals, rates and per-item billing records.
 
 ```text
-cost per 1,000 tasks = all attributable attempted-case costs / verified completed tasks × 1,000
+cost per 1,000 tasks = total cost of every attempt / successful tasks × 1,000
 ```
 
-Failed attempts stay in the cost numerator. Preparation is recorded separately. Estimates use measured lifetimes and CPU/RAM samples, preserving an interval for unobserved startup/shutdown usage. Compute estimates exclude snapshot storage, egress, subscriptions and taxes; provider records can include additional metered items. Provider usage is not necessarily the amount paid after account-wide credits.
+Failed attempts still count toward cost. Building the image is recorded separately and left out of this number. The compute estimate uses each sandbox's measured lifetime and CPU and memory samples, and is a range because the samples miss some startup and shutdown time. It does not cover snapshot storage, network egress, subscriptions or tax, so provider-billed usage can be higher.
 
-Refresh delayed billing without rerunning tests:
+## Billing data
+
+Some providers report usage late. To refresh it without rerunning anything:
 
 ```sh
 sandbox-cost billing results/RUN
@@ -97,22 +111,29 @@ sandbox-cost billing results/RUN --beam-csv ~/Downloads/beam-usage.csv
 sandbox-cost report results/RUN
 ```
 
-Beam CSV must contain `name`, `cost_usd` and `charged_usd`; only this run's `vm/<id>` rows are imported. Boat bills are saved before deletion. exe.dev waits for its usage rollup to cover the run. Modal and Blaxel API values are marked provisional because they provide no final settlement watermark. Tensorlake's whole-cent estimates and resource quantities are saved, but rounded zero is not presented as a precise billed cost.
+| Provider | Billing data |
+| --- | --- |
+| Boat | Saved before each sandbox is deleted. |
+| Tensorlake | The API returns estimates rounded to whole cents, so they are never marked final. The resource usage behind them is saved too. |
+| Beam | Import the dashboard CSV. It needs `name`, `cost_usd` and `charged_usd` columns, and only this run's `vm/<id>` rows are used. |
+| Modal, Blaxel | Marked provisional, because neither API says when a period's usage is final. |
+| exe.dev | Collected once exe.dev's usage data covers the whole run. |
+| Vercel | See below. |
 
-Vercel uses a separate project per strategy. Before tasks start, the harness waits up to 120 seconds for a stable preparation-only bill. Set `--billing-wait-seconds 3600` to allow longer. Task charges are shown only when that baseline and expected creation coverage are present. If the export is delayed or credit allocation makes coverage unresolvable, the table stays pending and preserves the project totals. A later refresh cannot recreate a missing preparation-only baseline.
+Each Vercel variant runs in its own project so its charges can be told apart. Before tasks start, the tool waits up to `--billing-wait-seconds` for the image-build charges to appear, so it can subtract them later. If they don't appear in time, Vercel's task costs stay pending and only project totals are shown. Rerunning `billing` later cannot fix this, so raise the wait if Vercel's billing is slow for your account.
 
 ## Cleanup
 
-Sandboxes and removable snapshots are cleaned in `finally` blocks, with absence checks. If interrupted, rerun cleanup against the exact campaign directory:
+Sandboxes and snapshots are deleted when a run ends, including when it fails. If a run is interrupted, clean up what it created:
 
 ```sh
 sandbox-cost cleanup results/RUN
 ```
 
-This reconciles the run's recorded resources only; it never launches replacement work. Modal's memory snapshots currently have provider-managed expiry and remain listed in the ledger. Vercel's empty projects are retained for billing collection; remove them after collecting charges:
+This deletes only resources recorded in that run's directory. Modal has no API to delete memory snapshots, so they stay until Modal expires them after seven days. Vercel projects are kept so billing can still be collected; once you have the final numbers, remove them:
 
 ```sh
 sandbox-cost cleanup results/RUN --projects
 ```
 
-Preserve the output directory until cleanup and billing are complete. `run.json`, per-operation journals and per-provider artifacts contain the resource IDs needed for recovery.
+Keep the run directory until cleanup and billing are done. `run.json` and the per-provider logs hold the resource IDs that cleanup needs.
