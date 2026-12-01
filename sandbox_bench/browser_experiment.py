@@ -250,7 +250,7 @@ print(json.dumps(found))'''
 
     async def run_cost(self):
         self.e.state.update(status='running', cost_contract={'version': 4,
-            'workload': 'browser-only', 'count': f"{self.c['count']} matched pairs, two tasks per arm",
+            'workload': 'browser-only', 'count': f"{self.c['count']} runs per strategy, two tasks per run",
             'idle': f"{self.c['cost']['idle_seconds']} seconds from task 1 final screenshot, including collection and pause",
             'verification': 'Collected browser state, source diff and decoded screenshots; no S3',
             'cost': 'All attributable attempts included; only verified tasks in denominator'})
@@ -266,7 +266,7 @@ print(json.dumps(found))'''
                 await asyncio.gather(*(self.case(arm, index) for arm in arms))
                 await self.verify_cases()
                 if any(c['status'] != 'passed' for c in self.e.state['cost_cases'] if c['index'] == index):
-                    raise RuntimeError('Pair failed; untouched pairs held for diagnosis')
+                    raise RuntimeError('Run failed; remaining runs held for diagnosis')
         except BaseException as exc:
             self.e.state.update(status='interrupted', error=type(exc).__name__ + ': ' + str(exc))
             raise

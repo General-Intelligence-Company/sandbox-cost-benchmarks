@@ -14,34 +14,34 @@ cp .env.example .env   # add keys for the providers you want to test
 set -a; source .env; set +a
 
 sandbox-cost check --providers vercel,modal
-sandbox-cost run --providers vercel,modal --pairs 10
-sandbox-cost run --all --pairs 10
+sandbox-cost run --providers vercel,modal --runs 10
+sandbox-cost run --all --runs 10
 ```
 
 `run` creates paid cloud resources. To try your setup cheaply first:
 
 ```sh
-sandbox-cost run --providers tensorlake,boat --pairs 1 --output results/setup-check
+sandbox-cost run --providers tensorlake,boat --runs 1 --output results/setup-check
 ```
 
 Provider names are `boat`, `tensorlake`, `beam`, `modal`, `blaxel`, `exe` and `vercel`.
 
 ## How a run works
 
-Each provider runs two variants side by side: one pauses the sandbox between tasks, the other leaves it running. A pair is one round of both variants, and each variant does two tasks per pair. The defaults are 10 pairs and 60 seconds between tasks, so each variant completes 20 tasks.
+One run is two tasks with a gap between them: task → wait 60 seconds → task. Each provider runs two variants side by side: one pauses the sandbox during the gap, the other leaves it running. `--runs 10` runs that sequence 10 times for each variant: 10 paused runs and 10 keep-running runs, with 20 completed tasks per variant.
 
 All selected providers run at the same time. Modal runs its reserved and burst configurations separately; pass `--modal-mode reserved` or `--modal-mode burst` to run only one.
 
 | Flag | Default | Allowed |
 | --- | --- | --- |
-| `--pairs` | 10 | 1–10 |
+| `--runs` | 10 | 1–10 |
 | `--idle-seconds` | 60 | 1–3600 |
 | `--output` | `results/<timestamp>` | must not exist yet |
 | `--billing-wait-seconds` | 120 | 0–3600 (Vercel only) |
 
 `check` only looks at local credentials and installed packages. It does not call any provider, so it cannot catch an expired token or a quota limit.
 
-If any selected provider is missing credentials, `run` stops before creating anything and lists everything that is missing. If a provider fails partway through, its remaining pairs are skipped and the other providers carry on. Failed attempts are kept, not retried.
+If any selected provider is missing credentials, `run` stops before creating anything and lists everything that is missing. If a provider fails partway through, its remaining runs are skipped and the other providers carry on. Failed attempts are kept, not retried.
 
 ## Credentials
 
@@ -59,7 +59,7 @@ No AWS account is needed. The tool reads keys from the environment and never sav
 
 ## The task
 
-Each sandbox starts from an image with a small React/Vite app, its dependencies, `agent-browser` and Chromium already installed. Building that image happens before measurement starts, and every run builds its own.
+Each sandbox starts from an image with a small React/Vite app, its dependencies, `agent-browser` and Chromium already installed. The harness builds the image before measurement starts and reuses it across runs.
 
 1. Start the dev server and open the app at 1280 × 900.
 2. Check the heading and color, submit the form, click the counter, and take a screenshot.
@@ -68,7 +68,7 @@ Each sandbox starts from an image with a small React/Vite app, its dependencies,
 5. When the next task is due, resume if paused, check the previous edit is still there, and repeat with a new edit.
 6. Save the screenshots, source diffs, logs, CPU and memory samples and billing records, then clean up.
 
-The app's source is in `browser-fixture/`, and `context/browser-app.bundle` is the same app packaged for install inside the sandbox. Each run records the tool versions and file hashes it used.
+The app's source is in `browser-fixture/`, and `context/browser-app.bundle` is the same app packaged for install inside the sandbox. The harness records the tool versions and file hashes it used.
 
 The gap between tasks starts at the first task's last screenshot, so collecting results and pausing happen inside it rather than adding to it. That time, and the time spent resuming, is still billed. For Boat, billed time also includes waiting for the filesystem to be ready and the CPU used by file watching.
 

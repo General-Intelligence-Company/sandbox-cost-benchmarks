@@ -59,9 +59,9 @@ def preflight(selected):
         raise ValueError("No resources created. Missing dependencies:\n  " + "\n  ".join(errors))
 
 
-def configurations(selected, pairs, idle_seconds, modal_mode, config_path=None):
-    if not 1 <= pairs <= 10:
-        raise ValueError("--pairs must be between 1 and 10")
+def configurations(selected, runs, idle_seconds, modal_mode, config_path=None):
+    if not 1 <= runs <= 10:
+        raise ValueError("--runs must be between 1 and 10")
     if not math.isfinite(idle_seconds) or not 1 <= idle_seconds <= 3600:
         raise ValueError("--idle-seconds must be between 1 and 3600")
     overrides = tomllib.loads(Path(config_path).read_text()) if config_path else {}
@@ -79,7 +79,7 @@ def configurations(selected, pairs, idle_seconds, modal_mode, config_path=None):
             cpus, memory = SHAPES[provider]
             c = dict(provider=provider, configuration=key, cpus=cpus, memory_mb=memory,
                      disk_mb=65536 if provider == "vercel" else 20480, ttl_seconds=max(1200, int(idle_seconds)+600),
-                     suite="workflow", workload="browser-only", prepared=True, count=pairs,
+                     suite="workflow", workload="browser-only", prepared=True, count=runs,
                      batch_size=2, concurrency=2, customer_headroom=0, organization_sandbox_limit=0,
                      image="", region="iad1" if provider == "vercel" else "us-was-1",
                      machine_type="small" if provider == "boat" else "default", modal_app="sandbox-cost",

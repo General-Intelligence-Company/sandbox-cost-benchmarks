@@ -17,7 +17,8 @@ def main():
         selection = command.add_mutually_exclusive_group(required=True)
         selection.add_argument("--all", action="store_true")
         selection.add_argument("--providers", help="Comma-separated providers: boat,tensorlake,beam,modal,blaxel,exe,vercel")
-        command.add_argument("--pairs", type=int, default=10)
+        command.add_argument("--runs", type=int, default=10,
+                             help="Two-task runs per strategy (default: 10)")
         command.add_argument("--idle-seconds", type=float, default=60)
         command.add_argument("--modal-mode", choices=("both", "reserved", "burst"), default="both")
         command.add_argument("--config", type=Path, help="TOML sizing/rate overrides")
@@ -37,7 +38,7 @@ def main():
     try:
         if args.command in ("run", "check"):
             selected = selected_providers(args.all, args.providers)
-            configs = configurations(selected, args.pairs, args.idle_seconds, args.modal_mode, args.config)
+            configs = configurations(selected, args.runs, args.idle_seconds, args.modal_mode, args.config)
             preflight(selected)
             if args.command == "check":
                 print("Ready: " + ", ".join(configs) + ". No provider calls made.")
